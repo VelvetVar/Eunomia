@@ -125,7 +125,9 @@ Folder organization and device profiles share `devices.json` in Eunomia 2.3 and 
 
 Eunomia reports malformed profile files instead of replacing them with an empty list. Back up the file before editing it, or restore a known good copy. New profiles use the version 2 schema with a `lab` section; version 1 profiles are migrated automatically. Removing IDs, timestamps, or valid folder references can make a file unreadable. If the current file itself is corrupt, restore it directly with the application closed.
 
-`devices.json.lock` prevents concurrent writers from overwriting each other. A crash during a write may leave it behind. Close Eunomia and any command that might be editing profiles before removing that lock file and retrying.
+`devices.json.lock` prevents concurrent writers from overwriting each other. A write waits up to one second for it, then reports the lock file's path. A crash during a write may leave it behind. Close Eunomia and any command that might be editing profiles before removing that lock file and retrying.
+
+If saving an edit reports that the device was changed elsewhere, another Eunomia window or command saved it after you opened it. In the TUI, press Esc to reload, then edit the device again.
 
 The installer has its own `install.lock` in the application install directory. Remove it only after checking that no installer is still running.
 

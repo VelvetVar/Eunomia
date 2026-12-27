@@ -168,7 +168,18 @@ func writeAtomic(file string, bytes []byte, mode os.FileMode) error {
 	if closeErr != nil {
 		return closeErr
 	}
-	return replaceFile(name, file)
+	return retryTransient(func() error { return replaceFile(name, file) })
+}
+
+// retryTransient rides out brief Windows file locks, such as a virus scanner or
+// another process reading the file: 5 attempts over about 100 ms.
+func retryTransient(operation func() error) error {
+	err := operation()
+	for attempt := 1; attempt < 5 && transientFileError(err); attempt++ {
+		time.Sleep(25 * time.Millisecond)
+		err = operation()
+	}
+	return err
 }
 
 // writeNewFile never overwrites an existing file and removes its own incomplete
@@ -239,6 +250,9 @@ func (s Store) save(d Device, ref, folder string) (Device, error) {
 			if err != nil {
 				return err
 			}
+			if d.UpdatedAt != "" && d.UpdatedAt != old.UpdatedAt {
+				return errors.New("device was changed elsewhere; reload and try again")
+			}
 			clean.ID = old.ID
 			clean.CreatedAt = old.CreatedAt
 			for i := range devices {
@@ -251,7 +265,8 @@ func (s Store) save(d Device, ref, folder string) (Device, error) {
 			clean.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		}
 		for i, other := range devices {
-			if i != index && strings.EqualFold(other.Name, clean.Name) {
+			// EqualFold (Find) and ToLower (decodeDeviceFile) disagree on some letters.
+			if i != index && (strings.EqualFold(other.Name, clean.Name) || strings.ToLower(other.Name) == strings.ToLower(clean.Name)) {
 				return errors.New("a device with that name already exists")
 			}
 		}

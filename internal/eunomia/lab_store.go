@@ -2,6 +2,7 @@ package eunomia
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -102,6 +103,17 @@ func (l *LabLayout) folder(id string) (*Folder, error) {
 		}
 	}
 	return nil, errors.New("folder no longer exists; reload Lab")
+}
+
+// checkNameFree reports a folder that cannot join parent because a sibling there
+// already has its name. ignore is a folder that is about to disappear.
+func (l LabLayout) checkNameFree(moving Folder, parent, ignore string) error {
+	for _, f := range l.Folders {
+		if f.ID != moving.ID && f.ID != ignore && f.ParentID == parent && strings.ToLower(f.Name) == strings.ToLower(moving.Name) {
+			return fmt.Errorf(`"%s" already exists in the destination; rename one first`, moving.Name)
+		}
+	}
+	return nil
 }
 
 func (l LabLayout) folderPath(id string) string {
@@ -332,6 +344,13 @@ func (s Store) DeleteFolder(id string) error {
 			return err
 		}
 		parent := folder.ParentID
+		for _, child := range l.Folders {
+			if child.ParentID == id {
+				if err := l.checkNameFree(child, parent, id); err != nil {
+					return err
+				}
+			}
+		}
 		items := l.storedItems(parent)
 		index := slices.Index(items, "folder:"+id)
 		children := l.storedItems(id)
@@ -488,6 +507,9 @@ func (s Store) MoveFolder(id string, direction int) error {
 				return errors.New("folder is already at the edge of the Lab list")
 			}
 			outerFolder, _ := l.folder(parent)
+			if err := l.checkNameFree(*folder, outerFolder.ParentID, ""); err != nil {
+				return err
+			}
 			outer := l.storedItems(outerFolder.ParentID)
 			position := slices.Index(outer, "folder:"+parent)
 			if direction > 0 {

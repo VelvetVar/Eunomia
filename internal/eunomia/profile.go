@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // devices.json is the sole active profile: devices and the complete Lab tree
@@ -14,8 +15,16 @@ import (
 func (s Store) LayoutPath() string       { return s.Path() }
 func (s Store) legacyLayoutPath() string { return filepath.Join(s.Directory, "lab.json") }
 
+func (s Store) readProfile() (raw []byte, err error) {
+	err = retryTransient(func() error {
+		raw, err = os.ReadFile(s.Path())
+		return err
+	})
+	return raw, err
+}
+
 func (s Store) readData() (deviceFile, error) {
-	raw, err := os.ReadFile(s.Path())
+	raw, err := s.readProfile()
 	data := deviceFile{Version: 1, Devices: []Device{}}
 	if err == nil {
 		data, err = decodeDeviceFile(raw)
@@ -79,9 +88,9 @@ func (s Store) mutateData(change func(*deviceFile) error) error {
 		return err
 	}
 	lock := s.Path() + ".lock"
-	handle, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	handle, err := acquireLock(lock)
 	if err != nil {
-		return fmt.Errorf("profile is locked or inaccessible: %w", err)
+		return err
 	}
 	defer func() { handle.Close(); os.Remove(lock) }()
 	data, err := s.readData()
@@ -101,8 +110,12 @@ func (s Store) mutateData(change func(*deviceFile) error) error {
 	if err != nil {
 		return err
 	}
+	// Never replace the profile with something the next read would reject.
+	if _, err := decodeDeviceFile(raw); err != nil {
+		return err
+	}
 	if legacy {
-		if original, err := os.ReadFile(s.Path()); err == nil {
+		if original, err := s.readProfile(); err == nil {
 			if err := writeNewFile(s.Path()+".v1-backup", original, 0600); err != nil && !errors.Is(err, os.ErrExist) {
 				return err
 			}
@@ -111,6 +124,27 @@ func (s Store) mutateData(change func(*deviceFile) error) error {
 		}
 	}
 	return writeAtomic(s.Path(), append(raw, '\n'), 0600)
+}
+
+// acquireLock waits up to a second for another writer to finish.
+func acquireLock(lock string) (*os.File, error) {
+	deadline := time.Now().Add(time.Second)
+	for {
+		handle, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err == nil {
+			return handle, nil
+		}
+		held := errors.Is(err, os.ErrExist)
+		// Windows reports a lock that is still being deleted as access denied.
+		if (held || transientFileError(err)) && time.Now().Before(deadline) {
+			time.Sleep(25 * time.Millisecond)
+			continue
+		}
+		if held {
+			return nil, fmt.Errorf("profile is locked by %s; close other Eunomia commands, then delete that file if it remains", lock)
+		}
+		return nil, fmt.Errorf("profile is locked or inaccessible: %w", err)
+	}
 }
 
 func (s Store) Export(path string) error {

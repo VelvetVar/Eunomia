@@ -19,6 +19,7 @@ type formState struct {
 	Values        [5]string
 	Field, Cursor int
 	EditID        string
+	UpdatedAt     string // of the device opened for editing, to detect other writers
 	FolderID      string
 }
 type action struct {
@@ -995,7 +996,7 @@ func (a *App) beginForm(d Device, edit bool) {
 	a.Mode = "form"
 	a.Form = formState{Values: [5]string{d.Name, d.Host, d.Username, strconv.Itoa(d.Port), d.Description}, FolderID: folderID}
 	if edit {
-		a.Form.EditID = d.ID
+		a.Form.EditID, a.Form.UpdatedAt = d.ID, d.UpdatedAt
 	}
 	a.Form.Cursor = len([]rune(d.Name))
 }
@@ -1015,7 +1016,7 @@ func (a *App) formKey(event *tcell.EventKey) {
 			a.setMessage(errors.New("SSH port must be a number"), "")
 			return
 		}
-		device := Device{Name: f.Values[0], Host: f.Values[1], Username: f.Values[2], Port: port, Description: f.Values[4]}
+		device := Device{Name: f.Values[0], Host: f.Values[1], Username: f.Values[2], Port: port, Description: f.Values[4], UpdatedAt: f.UpdatedAt}
 		var saved Device
 		if f.EditID == "" {
 			saved, err = a.Store.SaveInFolder(device, f.FolderID)
