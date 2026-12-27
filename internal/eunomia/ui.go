@@ -92,7 +92,7 @@ type App struct {
 	pasteBuffer          strings.Builder
 	pasteSession         *Session
 	pasteTooLarge        bool
-	pasteEnter           bool // the last pasted key was Enter, so Ctrl+J completes a CRLF
+	pasteEnter           bool // the last pasted key was Enter, so an LF completes a CRLF
 	clipboard            func() (string, error)
 	writeClipboard       func(string) error
 	selection            *terminalSelection
@@ -382,7 +382,7 @@ func (a *App) handlePaste(start bool) {
 	if a.active() != nil {
 		return
 	}
-	for _, r := range text {
+	for _, r := range strings.ReplaceAll(text, "\r\n", "\n") {
 		if r == '\r' || r == '\n' || r == '\t' {
 			r = ' '
 		}
@@ -664,11 +664,17 @@ func (a *App) HandleKey(event *tcell.EventKey) {
 			return
 		}
 		afterEnter := a.pasteEnter
-		a.pasteEnter = key == tcell.KeyEnter
+		a.pasteEnter = false
+		// A pasted LF is Ctrl+J, but Windows ConPTY reports it as Ctrl+Enter
+		// and some consoles as the raw code.
+		if key == tcell.KeyLF || key == tcell.KeyEnter && event.Modifiers()&tcell.ModCtrl != 0 {
+			key = tcell.KeyCtrlJ
+		}
 		switch key {
 		case tcell.KeyRune:
 			r = event.Rune()
 		case tcell.KeyEnter:
+			a.pasteEnter = true
 			r = '\n'
 		case tcell.KeyCtrlJ:
 			if afterEnter {
