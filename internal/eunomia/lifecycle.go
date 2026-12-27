@@ -65,6 +65,24 @@ func removeRunState(directory, token string) {
 		os.Remove(filepath.Join(directory, "running.json"))
 	}
 }
+
+// instanceLive reports whether the recorded instance may still be running, and
+// discards the record if not. The listener opens before the record is written,
+// so a refused connection proves the owner is gone even if its PID was reused.
+func instanceLive(directory string, state runState) bool {
+	if processAlive(state.PID) {
+		conn, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", state.Port), 3*time.Second)
+		if err == nil {
+			conn.Close()
+			return true
+		}
+		if !connectionRefused(err) {
+			return true
+		}
+	}
+	removeRunState(directory, state.Token)
+	return false
+}
 func StartControl(directory string, stop func()) (*Control, error) {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
@@ -101,11 +119,10 @@ func StartControl(directory string, stop func()) (*Control, error) {
 			listener.Close()
 			return nil, err
 		}
-		if processAlive(previous.PID) {
+		if instanceLive(directory, previous) {
 			listener.Close()
 			return nil, errAlreadyRunning
 		}
-		removeRunState(directory, previous.Token)
 	}
 	if !written {
 		listener.Close()
@@ -160,6 +177,10 @@ func StopRunning(directory string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// Checked first so a stale record's token is never sent anywhere.
+	if !instanceLive(directory, state) {
+		return false, nil
+	}
 	conn, err := net.DialTimeout("tcp4", fmt.Sprintf("127.0.0.1:%d", state.Port), 3*time.Second)
 	if err == nil {
 		defer conn.Close()
@@ -174,8 +195,8 @@ func StopRunning(directory string) (bool, error) {
 		}
 	}
 	if err != nil {
-		if !processAlive(state.PID) {
-			removeRunState(directory, state.Token)
+		// It may have exited while we were talking to it.
+		if !instanceLive(directory, state) {
 			return false, nil
 		}
 		return false, fmt.Errorf("could not stop Eunomia safely: %w; close it in its terminal", err)

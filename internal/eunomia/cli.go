@@ -223,7 +223,7 @@ func runCLI(args []string, out io.Writer) (resultCode int, resultErr error) {
 	case "up", "dashboard":
 		// Detect the usual duplicate before initializing the terminal or profile.
 		// StartControl still handles simultaneous launches under its exclusive lock.
-		if state, err := readRunState(store.Directory); err == nil && processAlive(state.PID) {
+		if state, err := readRunState(store.Directory); err == nil && instanceLive(store.Directory, state) {
 			return 1, errAlreadyRunning
 		}
 		defer func() {
@@ -251,7 +251,7 @@ func runCLI(args []string, out io.Writer) (resultCode int, resultErr error) {
 			return 1, err
 		}
 		signals := make(chan os.Signal, 1)
-		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+		signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 		defer signal.Stop(signals)
 		go func() {
 			select {
@@ -341,7 +341,8 @@ func runCLI(args []string, out io.Writer) (resultCode int, resultErr error) {
 			fields["error"] = err.Error()
 		}
 		trace.Event("ssh.exit", fields)
-		if err != nil && trace != nil {
+		// ssh passes on the remote command's status; 255 is its own failure.
+		if trace != nil && (code == 255 || code < 0) {
 			fmt.Fprintln(os.Stderr, "SSH failed; run eunomia logs for details.")
 		}
 		if exit != nil {

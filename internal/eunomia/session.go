@@ -114,7 +114,7 @@ func newSession(d Device, process TerminalProcess, w, h int, notify func(*Sessio
 		if err != nil && code < 0 && !s.closed && s.Failure == "" {
 			s.Failure = fmt.Sprintf("SSH process: %v", err)
 		}
-		if diagnostic != nil && code != 0 && !s.closed && s.Failure == "" {
+		if diagnostic != nil && code == 255 && !s.closed && s.Failure == "" {
 			s.Failure = fmt.Sprintf("SSH exited %d; run eunomia logs for details", code)
 		}
 		s.Exited = true

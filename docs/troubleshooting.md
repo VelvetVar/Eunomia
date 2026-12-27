@@ -135,7 +135,9 @@ The installer has its own `install.lock` in the application install directory. R
 
 Only one TUI runs per configuration directory. Return to its terminal or run `eunomia down` with the same `EUNOMIA_HOME` value used to start it.
 
-If the control connection can't be reached, close the app in its original terminal. Eunomia won't terminate a process based only on a PID from `running.json`. If every Eunomia instance is closed and the runtime record is invalid, remove `running.json` from the directory reported by `eunomia path`, then try again. Leave `devices.json` in place.
+A record left behind by a crash is cleared automatically: if its process has ended, or its control port refuses the connection, `up` starts normally and `down` reports that Eunomia is not running.
+
+If the recorded process is alive and the control connection times out or gets no valid reply, close the app in its original terminal. Eunomia won't terminate a process based only on a PID from `running.json`. If every Eunomia instance is closed and the runtime record is invalid, remove `running.json` from the directory reported by `eunomia path`, then try again. Leave `devices.json` in place.
 
 ## Reporting a bug
 

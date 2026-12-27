@@ -26,6 +26,9 @@ func replaceFile(from, to string) error {
 func transientFileError(err error) bool {
 	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
 }
+func connectionRefused(err error) bool {
+	return errors.Is(err, windows.WSAECONNREFUSED)
+}
 func processAlive(pid int) bool {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
