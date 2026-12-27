@@ -197,6 +197,30 @@ type Reachability struct {
 
 var latencyPattern = regexp.MustCompile(`(?i)time[=<]\s*([0-9.,]+\s*ms)`)
 
+// Windows ping text is localized, so match only what every successful reply carries.
+var windowsLatencyPattern = regexp.MustCompile(`(?i)[=<]\s*([0-9.,]+\s*ms)`)
+var windowsTTLPattern = regexp.MustCompile(`TTL=\d+`)
+
+// parsePing interprets the output of a ping command that exited 0.
+func parsePing(platform, output string) (reachable bool, latency string) {
+	pattern := latencyPattern
+	if platform == "windows" {
+		pattern = windowsLatencyPattern
+	}
+	if matches := pattern.FindStringSubmatch(output); len(matches) > 1 {
+		latency = matches[1]
+	}
+	if platform == "windows" {
+		// Windows also exits 0 for "TTL expired" and "unreachable" replies.
+		return latency != "" || windowsTTLPattern.MatchString(output), latency
+	}
+	text := strings.ToLower(output)
+	if strings.Contains(text, "unreachable") || strings.Contains(text, "100% packet loss") || strings.Contains(text, "100% loss") {
+		return false, ""
+	}
+	return true, latency
+}
+
 func PingArgs(host string, platform string) []string {
 	switch platform {
 	case "windows":
@@ -224,11 +248,9 @@ func Ping(ctx context.Context, d Device) Reachability {
 	cmd.WaitDelay = time.Second
 	quietCommand(cmd)
 	bytes, err := cmd.CombinedOutput()
-	text := strings.ToLower(string(bytes))
-	if err == nil && !strings.Contains(text, "unreachable") && !strings.Contains(text, "100% packet loss") && !strings.Contains(text, "100% loss") {
-		r.Status = "reachable"
-		if matches := latencyPattern.FindStringSubmatch(string(bytes)); len(matches) > 1 {
-			r.Latency = matches[1]
+	if err == nil {
+		if reachable, latency := parsePing(runtime.GOOS, string(bytes)); reachable {
+			r.Status, r.Latency = "reachable", latency
 		}
 	}
 	return r

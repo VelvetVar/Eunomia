@@ -56,7 +56,7 @@ cd eunomia-linux
 sh ./setup.sh
 ```
 
-Run the script as your normal user. If SSH or ping is missing, setup uses the available package manager and asks for sudo when needed. It supports apt, dnf, yum, pacman, zypper, and apk.
+Run the script as your normal user. If SSH or ping is missing, setup uses the available package manager and asks for sudo when needed. It supports apt, dnf, yum, pacman, zypper, and apk. If that install fails, setup prints a warning and continues; it still stops if SSH is missing.
 
 The command is installed at `~/.local/bin/eunomia`, with a versioned copy under `~/.local/share/eunomia/releases/`. Setup adds the command directory to your shell configuration. Open a new terminal and run `eunomia up`.
 
@@ -77,6 +77,8 @@ Offline setup needs SSH to be installed already. `sha256sum` or `shasum` is need
 If you run offline setup from a source checkout, the Go toolchain and dependencies must already be available locally. Offline setup won't download them.
 
 In a source checkout, setup scripts are in `scripts/`: use `.\scripts\setup.cmd` on Windows or `sh scripts/setup.sh` on Unix. Extracted release packages keep setup at their top level for convenience.
+
+From a source checkout, setup rebuilds `eunomia` (`eunomia.exe` on Windows) in the checkout root every time Go is on PATH, and stops if the build fails. Without Go, it installs an existing `dist/` or root executable, names the file it uses, and warns that it may be older than the source. Release packages install the executable for your CPU from `bin/` after verifying its checksum.
 
 ## macOS
 

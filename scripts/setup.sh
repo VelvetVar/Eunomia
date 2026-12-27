@@ -11,7 +11,12 @@ case "$(uname -s)" in
   Darwin) eunomia_os=darwin ;;
   *) printf '%s\n' 'Unsupported operating system.' >&2; exit 1 ;;
 esac
-if [ -f "$eunomia_root/../go.mod" ]; then eunomia_root=$(CDPATH= cd -P "$eunomia_root/.." && pwd); fi
+# A release package has bin/ beside this script; a source checkout keeps the script in scripts/.
+eunomia_source=0
+if [ ! -d "$eunomia_root/bin" ]; then
+  if [ -f "$eunomia_root/../go.mod" ]; then eunomia_root=$(CDPATH= cd -P "$eunomia_root/.." && pwd); eunomia_source=1
+  elif [ -f "$eunomia_root/go.mod" ]; then eunomia_source=1; fi
+fi
 # Validate options before building anything or invoking a package manager.
 eunomia_install=${EUNOMIA_INSTALL_ROOT:-"$HOME/.local/share/eunomia"}
 eunomia_bin=${EUNOMIA_BIN_DIR:-"$HOME/.local/bin"}
@@ -35,18 +40,22 @@ for eunomia_path in "$eunomia_install" "$eunomia_bin"; do
   case "$eunomia_path" in /*) ;; *) printf '%s\n' 'Install and command directories must be absolute paths.' >&2; exit 1 ;; esac
 done
 case "$(uname -m)" in x86_64|amd64) eunomia_arch=amd64 ;; aarch64|arm64) eunomia_arch=arm64 ;; *) printf '%s\n' 'This release includes x64 and ARM64 binaries. Build from Go source on other architectures.' >&2; exit 1 ;; esac
-eunomia_binary="$eunomia_root/bin/$eunomia_os-$eunomia_arch/eunomia"
-if [ ! -f "$eunomia_binary" ]; then
-  if [ -x "$eunomia_root/dist/eunomia" ]; then eunomia_binary="$eunomia_root/dist/eunomia"
-  elif [ -x "$eunomia_root/eunomia" ]; then eunomia_binary="$eunomia_root/eunomia"
-  elif command -v go >/dev/null 2>&1 && [ -f "$eunomia_root/go.mod" ]; then
-    if [ "$eunomia_offline" -eq 1 ]; then
-      (cd "$eunomia_root" && GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local CGO_ENABLED=0 go build -trimpath -o eunomia ./cmd/eunomia)
-    else
-      (cd "$eunomia_root" && CGO_ENABLED=0 go build -trimpath -o eunomia ./cmd/eunomia)
-    fi
-    eunomia_binary="$eunomia_root/eunomia"
-  else printf '%s\n' 'Binary missing. Extract a complete Eunomia release package, or install Go 1.26+ to build this source checkout.' >&2; exit 1; fi
+if [ "$eunomia_source" -eq 1 ] && command -v go >/dev/null 2>&1; then
+  # Always rebuild, so rerunning setup never installs a stale executable.
+  (
+    cd "$eunomia_root"
+    if [ "$eunomia_offline" -eq 1 ]; then GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local; export GOPROXY GOSUMDB GOTOOLCHAIN; fi
+    CGO_ENABLED=0 go build -trimpath -o eunomia ./cmd/eunomia
+  ) || { printf '%s\n' 'Go build failed. Offline builds require a locally installed toolchain and cached dependencies.' >&2; exit 1; }
+  eunomia_binary="$eunomia_root/eunomia"
+else
+  eunomia_binary="$eunomia_root/bin/$eunomia_os-$eunomia_arch/eunomia"
+  if [ "$eunomia_source" -eq 1 ] || [ ! -f "$eunomia_binary" ]; then
+    if [ -x "$eunomia_root/dist/eunomia" ]; then eunomia_binary="$eunomia_root/dist/eunomia"
+    elif [ -x "$eunomia_root/eunomia" ]; then eunomia_binary="$eunomia_root/eunomia"
+    else printf '%s\n' 'Binary missing. Extract a complete Eunomia release package, or install Go 1.26+ to build this source checkout.' >&2; exit 1; fi
+    if [ "$eunomia_source" -eq 1 ]; then printf 'Go was not found. Using %s, which may be older than the source.\n' "$eunomia_binary"; fi
+  fi
 fi
 if [ -f "$eunomia_binary.sha256" ]; then
   eunomia_expected=$(awk '{print $1}' "$eunomia_binary.sha256")
@@ -66,13 +75,19 @@ eunomia_missing=0
 for eunomia_tool in ssh ssh-keygen ping; do command -v "$eunomia_tool" >/dev/null 2>&1 || eunomia_missing=1; done
 if [ "$eunomia_missing" -eq 1 ] && [ "$eunomia_skip" -eq 0 ] && [ "$eunomia_os" = linux ]; then
   printf '%s\n' 'Installing missing SSH/ping tools; sudo may ask for your password.'
-  if command -v apt-get >/dev/null 2>&1; then as_admin apt-get update && as_admin apt-get install -y openssh-client iputils-ping
-  elif command -v dnf >/dev/null 2>&1; then as_admin dnf install -y openssh-clients iputils
-  elif command -v yum >/dev/null 2>&1; then as_admin yum install -y openssh-clients iputils
-  elif command -v pacman >/dev/null 2>&1; then as_admin pacman -S --needed --noconfirm openssh iputils
-  elif command -v zypper >/dev/null 2>&1; then as_admin zypper --non-interactive install openssh-clients iputils
-  elif command -v apk >/dev/null 2>&1; then as_admin apk add openssh-client iputils
-  else printf '%s\n' 'Install OpenSSH client and ping using your system package manager.' >&2; fi
+  # Called with ||, so set -e is off inside: a failed apt-get update still tries the install.
+  install_tools() {
+    if command -v apt-get >/dev/null 2>&1; then
+      as_admin apt-get update || printf '%s\n' 'Warning: apt-get update failed; trying the install anyway.' >&2
+      as_admin apt-get install -y openssh-client iputils-ping
+    elif command -v dnf >/dev/null 2>&1; then as_admin dnf install -y openssh-clients iputils
+    elif command -v yum >/dev/null 2>&1; then as_admin yum install -y openssh-clients iputils
+    elif command -v pacman >/dev/null 2>&1; then as_admin pacman -S --needed --noconfirm openssh iputils
+    elif command -v zypper >/dev/null 2>&1; then as_admin zypper --non-interactive install openssh-clients iputils
+    elif command -v apk >/dev/null 2>&1; then as_admin apk add openssh-client iputils
+    else printf '%s\n' 'Install OpenSSH client and ping using your system package manager.' >&2; fi
+  }
+  install_tools || printf '%s\n' 'Warning: could not install the SSH/ping tools; continuing with setup.' >&2
 fi
 if [ -n "$eunomia_no_path" ]; then exec "$eunomia_binary" install --root "$eunomia_install" --bin "$eunomia_bin" --no-path; fi
 exec "$eunomia_binary" install --root "$eunomia_install" --bin "$eunomia_bin"

@@ -34,7 +34,7 @@ Passwords, key passphrases, typed keys, pasted text, and remote terminal content
 
 ### Permission denied when normal SSH works
 
-Retry once in Eunomia, then check `eunomia logs`. Compare the recorded username, port, address, and SSH executable with the working command. Include `eunomia --version` and `eunomia doctor` when reporting the issue. Re-running setup installs the downloaded version; updating a source checkout alone doesn't update the installed `eunomia` command.
+Retry once in Eunomia, then check `eunomia logs`. Compare the recorded username, port, address, and SSH executable with the working command. Include `eunomia --version` and `eunomia doctor` when reporting the issue. Updating a source checkout alone doesn't update the installed `eunomia` command; rerun setup. From source, setup rebuilds first when Go is on PATH.
 
 The client log may still only report that authentication failed. A server can reject a login without explaining its account policy to the client; in that case, the device's SSH authentication log is needed for the reason. Don't include passwords in a bug report.
 
@@ -95,7 +95,7 @@ If your terminal captures F6, use `Ctrl+B` followed by `n` or `p` instead. To se
 
 ## Ping says “No reply”, but SSH works
 
-ICMP may be blocked by the device or a firewall. Eunomia doesn't use ping status to block SSH connections. Check the address saved in the profile if both ping and SSH fail.
+ICMP may be blocked by the device or a firewall. On Windows, only a reply that reports a time or TTL counts as reachable, so "TTL expired" and "unreachable" replies show as no reply. Eunomia doesn't use ping status to block SSH connections. Check the address saved in the profile if both ping and SSH fail.
 
 “Ping N/A” means a ping executable wasn't found. `eunomia doctor` shows the lookup result.
 

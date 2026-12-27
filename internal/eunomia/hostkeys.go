@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -68,8 +69,11 @@ func KeyTarget(host string, port int, alias string) (string, error) {
 }
 
 // OpenSSH -G prints unquoted paths; recognize absolute path boundaries while preserving spaces in home directories.
-var pathBoundary = regexp.MustCompile(`\s+(?:[a-zA-Z]:[\\/]|/|~[\\/]|\$\{|%d)`)
+var pathBoundary = regexp.MustCompile(`\s+(?:[a-zA-Z]:[\\/]|\\\\|/|~[\\/]|\$\{|%d)`)
 var envPattern = regexp.MustCompile(`\$\{([^}]+)\}`)
+
+// Git for Windows ssh reports drive paths as /c/Users/name.
+var msysDrivePattern = regexp.MustCompile(`^/([a-zA-Z])/`)
 
 func ParseHostConfig(output string, d Device, home string) (string, []string, error) {
 	config := map[string]string{}
@@ -162,6 +166,9 @@ func ParseHostConfig(output string, d Device, home string) (string, []string, er
 		file = expanded.String()
 		if strings.HasPrefix(file, "~/") || strings.HasPrefix(file, `~\`) {
 			file = filepath.Join(home, file[2:])
+		}
+		if runtime.GOOS == "windows" {
+			file = msysDrivePattern.ReplaceAllString(file, "$1:/")
 		}
 		if !filepath.IsAbs(file) {
 			return "", nil, errors.New("UserKnownHostsFile must use absolute paths; no keys were changed")

@@ -8,8 +8,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $packageRoot = $PSScriptRoot
-if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '../go.mod')) {
-    $packageRoot = Split-Path -Parent $PSScriptRoot
+$sourceCheckout = $false
+# A release package has bin/ beside this script; a source checkout keeps the script in scripts/.
+if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'bin') -PathType Container)) {
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '../go.mod')) {
+        $packageRoot = Split-Path -Parent $PSScriptRoot
+        $sourceCheckout = $true
+    }
+    elseif (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'go.mod')) { $sourceCheckout = $true }
 }
 if ($env:OS -ne 'Windows_NT') { throw 'Run sh ./setup.sh on Linux or macOS.' }
 foreach ($directory in @($InstallRoot, $BinDir)) {
@@ -17,33 +23,43 @@ foreach ($directory in @($InstallRoot, $BinDir)) {
         throw 'Install and command directories must be absolute paths without newlines.'
     }
 }
+# A trailing separator escapes the closing quote of a quoted native argument; drive roots keep theirs.
+function Remove-TrailingSeparator([string]$Path) {
+    $trimmed = $Path.TrimEnd([char[]]'\/')
+    if ($trimmed -match '^[A-Za-z]:$') { return "$trimmed\" }
+    return $trimmed
+}
+if ($InstallRoot) { $InstallRoot = Remove-TrailingSeparator $InstallRoot }
+if ($BinDir) { $BinDir = Remove-TrailingSeparator $BinDir }
 $architecture = $env:PROCESSOR_ARCHITECTURE
 if ($env:PROCESSOR_ARCHITEW6432) { $architecture = $env:PROCESSOR_ARCHITEW6432 }
 $arch = switch ($architecture) { 'AMD64' { 'amd64' } 'ARM64' { 'arm64' } default { throw 'This package supports Windows x64 and ARM64.' } }
-$binary = Join-Path $packageRoot "bin/windows-$arch/eunomia.exe"
-if (-not (Test-Path -LiteralPath $binary)) {
-    $binary = Join-Path $packageRoot 'dist/eunomia.exe'
-}
-if (-not (Test-Path -LiteralPath $binary)) {
+$goCommand = $null
+if ($sourceCheckout) { $goCommand = Get-Command go -ErrorAction SilentlyContinue }
+if ($goCommand) {
+    # Always rebuild, so rerunning setup never installs a stale executable.
     $binary = Join-Path $packageRoot 'eunomia.exe'
-    if (-not (Test-Path -LiteralPath $binary)) {
-        $goCommand = Get-Command go -ErrorAction SilentlyContinue
-        if (-not $goCommand) { throw 'Extract the complete release package, or install Go 1.26+ and run: go build -o eunomia.exe ./cmd/eunomia' }
-        Push-Location $packageRoot
-        $savedGoEnvironment = @{}
-        try {
-            if ($Offline) {
-                foreach ($name in @('GOPROXY','GOSUMDB','GOTOOLCHAIN')) { $savedGoEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
-                $env:GOPROXY = 'off'; $env:GOSUMDB = 'off'; $env:GOTOOLCHAIN = 'local'
-            }
-            & $goCommand.Source build -trimpath -o $binary ./cmd/eunomia
-            if ($LASTEXITCODE -ne 0) { throw 'Go build failed. Offline builds require a locally installed toolchain and cached dependencies.' }
+    Push-Location $packageRoot
+    $savedGoEnvironment = @{}
+    try {
+        if ($Offline) {
+            foreach ($name in @('GOPROXY','GOSUMDB','GOTOOLCHAIN')) { $savedGoEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+            $env:GOPROXY = 'off'; $env:GOSUMDB = 'off'; $env:GOTOOLCHAIN = 'local'
         }
-        finally {
-            foreach ($name in $savedGoEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $savedGoEnvironment[$name], 'Process') }
-            Pop-Location
-        }
+        & $goCommand.Source build -trimpath -o $binary ./cmd/eunomia
+        if ($LASTEXITCODE -ne 0) { throw 'Go build failed. Offline builds require a locally installed toolchain and cached dependencies.' }
     }
+    finally {
+        foreach ($name in $savedGoEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $savedGoEnvironment[$name], 'Process') }
+        Pop-Location
+    }
+}
+else {
+    $candidates = @('dist/eunomia.exe', 'eunomia.exe')
+    if (-not $sourceCheckout) { $candidates = @("bin/windows-$arch/eunomia.exe") + $candidates }
+    $binary = $candidates | ForEach-Object { Join-Path $packageRoot $_ } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+    if (-not $binary) { throw 'Extract the complete release package, or install Go 1.26+ and run: go build -o eunomia.exe ./cmd/eunomia' }
+    if ($sourceCheckout) { Write-Host "Go was not found. Using $binary, which may be older than the source." }
 }
 if (Test-Path -LiteralPath ($binary + '.sha256')) {
     $expected = ((Get-Content -LiteralPath ($binary + '.sha256') -Raw).Trim() -split '\s+')[0]
