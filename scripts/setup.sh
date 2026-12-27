@@ -43,7 +43,7 @@ case "$(uname -m)" in x86_64|amd64) eunomia_arch=amd64 ;; aarch64|arm64) eunomia
 if [ "$eunomia_source" -eq 1 ] && command -v go >/dev/null 2>&1; then
   # Always rebuild, so rerunning setup never installs a stale executable.
   (
-    cd "$eunomia_root"
+    cd "$eunomia_root" || exit 1
     if [ "$eunomia_offline" -eq 1 ]; then GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local; export GOPROXY GOSUMDB GOTOOLCHAIN; fi
     CGO_ENABLED=0 go build -trimpath -o eunomia ./cmd/eunomia
   ) || { printf '%s\n' 'Go build failed. Offline builds require a locally installed toolchain and cached dependencies.' >&2; exit 1; }

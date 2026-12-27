@@ -199,7 +199,9 @@ var latencyPattern = regexp.MustCompile(`(?i)time[=<]\s*([0-9.,]+\s*ms)`)
 
 // Windows ping text is localized, so match only what every successful reply carries.
 var windowsLatencyPattern = regexp.MustCompile(`(?i)[=<]\s*([0-9.,]+\s*ms)`)
-var windowsTTLPattern = regexp.MustCompile(`TTL=\d+`)
+
+// A digit right after the sign (time=1, TTL=64) marks a reply; statistics lines put a space there.
+var windowsReplyPattern = regexp.MustCompile(`[=<]\d`)
 
 // parsePing interprets the output of a ping command that exited 0.
 func parsePing(platform, output string) (reachable bool, latency string) {
@@ -212,7 +214,7 @@ func parsePing(platform, output string) (reachable bool, latency string) {
 	}
 	if platform == "windows" {
 		// Windows also exits 0 for "TTL expired" and "unreachable" replies.
-		return latency != "" || windowsTTLPattern.MatchString(output), latency
+		return latency != "" || windowsReplyPattern.MatchString(output), latency
 	}
 	text := strings.ToLower(output)
 	if strings.Contains(text, "unreachable") || strings.Contains(text, "100% packet loss") || strings.Contains(text, "100% loss") {
