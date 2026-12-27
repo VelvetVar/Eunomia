@@ -97,7 +97,12 @@ func newSession(d Device, process TerminalProcess, w, h int, notify func(*Sessio
 			if n > 0 {
 				s.mu.Lock()
 				if !s.closed {
+					history := s.Term.ScrollbackLen()
 					s.Term.Write(buffer[:n])
+					if s.Offset > 0 {
+						// Keep the same text in view as output moves into history.
+						s.moveOffset(s.Term.ScrollbackLen() - history)
+					}
 					s.Unread = true
 				}
 				s.mu.Unlock()
@@ -174,9 +179,43 @@ func (s *Session) Resize(w, h int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.closed {
+		if n := s.Term.CursorPosition().Y - (h - 1); n > 0 && !s.Term.IsAltScreen() {
+			s.scrollIntoHistory(n)
+		}
 		s.Term.Resize(w, h)
 		s.Process.Resize(w, h)
 	}
+}
+
+// scrollIntoHistory moves the top n rows into scrollback before the emulator
+// shrinks, because it drops rows from the bottom. The resize then clamps the
+// cursor to the last row, where its line has moved. Cells are moved directly:
+// an escape sequence could split unfinished remote output, and would obey the
+// remote program's margins and colors. The caller holds s.mu.
+func (s *Session) scrollIntoHistory(n int) {
+	width, height := s.Term.Width(), s.Term.Height()
+	line := make(uv.Line, width)
+	for y := 0; y < height; y++ {
+		for x := range line {
+			cell := s.Term.CellAt(x, y)
+			line[x] = *cell
+			// SetCell would clear parts of wide characters already moved.
+			if y >= n {
+				*s.Term.CellAt(x, y-n) = *cell
+			}
+		}
+		if y < n {
+			s.Term.Scrollback().Push(line)
+		}
+	}
+	if s.Offset > 0 {
+		s.moveOffset(n)
+	}
+}
+
+// moveOffset keeps the scrollback position within history. The caller holds s.mu.
+func (s *Session) moveOffset(delta int) {
+	s.Offset = max(0, min(s.Term.ScrollbackLen(), s.Offset+delta))
 }
 func (s *Session) Scroll(delta int) {
 	s.mu.Lock()

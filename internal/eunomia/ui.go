@@ -539,7 +539,8 @@ func (a *App) handleMessage(message any) {
 			return
 		}
 		a.Sessions = append(a.Sessions, m.Session)
-		a.View = len(a.Sessions)
+		a.setMessage(nil, "")
+		a.activate(len(a.Sessions))
 		w, h := a.Screen.Size()
 		m.Session.Resize(max(1, w), max(1, h-2))
 	case preparedKey:

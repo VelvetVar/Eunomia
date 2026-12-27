@@ -138,6 +138,11 @@ func (a *App) Draw() {
 	if w < 64 || h < 24 {
 		a.put(1, 1, "EUNOMIA", tealStyle, w-2)
 		a.put(1, 3, "Resize terminal to at least 64 x 24. Press q to quit.", baseStyle, w-2)
+		if a.Pending != nil && h > 0 {
+			y := min(5, h-1)
+			a.put(0, y, strings.Repeat(" ", w), baseStyle, w)
+			a.put(0, y, a.prompt(), goldStyle, w)
+		}
 		a.Screen.Show()
 		return
 	}
