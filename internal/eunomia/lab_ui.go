@@ -212,13 +212,13 @@ func (a *App) labModeKey(event *tcell.EventKey) bool {
 		return true
 	}
 	switch {
-	case event.Key() == tcell.KeyUp || event.Rune() == 'k':
+	case event.Key() == tcell.KeyUp || shortcutRune(event) == 'k':
 		first := 0
 		if a.Move.FoldersOnly {
 			first = 2
 		}
 		a.Move.Selected = max(first, a.Move.Selected-1)
-	case event.Key() == tcell.KeyDown || event.Rune() == 'j':
+	case event.Key() == tcell.KeyDown || shortcutRune(event) == 'j':
 		last := len(a.Layout.Folders) + 2
 		if a.Move.FolderID != "" {
 			last = 1

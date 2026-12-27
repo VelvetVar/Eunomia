@@ -124,7 +124,7 @@ For a prefix shortcut, press `Ctrl+B`, release both keys, then press the next ke
 | `Ctrl+B`, then `u` | Scroll up |
 | `Ctrl+B`, then `b` or `Ctrl+B` | Send Ctrl+B to the remote program |
 
-Use next/previous shortcuts to reach sessions beyond tab 9. Plain Tab, Ctrl+C, left/right arrows, and typed text go to the remote session. Pasting is supported, including bracketed paste when the remote application enables it.
+Use next/previous shortcuts to reach sessions beyond tab 9. Plain Tab, Ctrl+C, left/right arrows, and typed text go to the remote session. Pasting is supported, including bracketed paste when the remote application enables it. Pasted line breaks are sent as Enter, and control characters other than tabs and line breaks are removed.
 
 On Windows, right-click inside the session with no text selected to paste clipboard text, including at password prompts. Right-click also pastes into the current device-form, search, or subnet field. It does nothing in menus or confirmation dialogs. Passwords stay hidden, and pasting does not add an Enter key; press Enter when ready. On Linux and macOS, use your terminal's paste shortcut.
 

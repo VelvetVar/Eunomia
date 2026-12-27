@@ -92,6 +92,7 @@ type App struct {
 	pasteBuffer          strings.Builder
 	pasteSession         *Session
 	pasteTooLarge        bool
+	pasteEnter           bool // the last pasted key was Enter, so Ctrl+J completes a CRLF
 	clipboard            func() (string, error)
 	writeClipboard       func(string) error
 	selection            *terminalSelection
@@ -352,6 +353,7 @@ func (a *App) handlePaste(start bool) {
 		a.pasteSession = a.active()
 		a.pasteBuffer.Reset()
 		a.pasteTooLarge = false
+		a.pasteEnter = false
 		return
 	}
 	if !a.paste {
@@ -639,9 +641,18 @@ func (a *App) pasteClipboard() {
 	}
 	a.handlePaste(false)
 }
+
+// shortcutRune returns the typed character for matching letter shortcuts, and
+// zero for other keys. tcell also gives Ctrl+letter keys the letter as a rune.
+func shortcutRune(event *tcell.EventKey) rune {
+	if event.Key() != tcell.KeyRune || event.Modifiers()&tcell.ModCtrl != 0 {
+		return 0
+	}
+	return event.Rune()
+}
 func (a *App) HandleKey(event *tcell.EventKey) {
 	a.pasteError = ""
-	key, r := event.Key(), event.Rune()
+	key, r := event.Key(), shortcutRune(event)
 	if a.selection != nil {
 		a.selection = nil
 		if key == tcell.KeyEscape && event.Modifiers() == tcell.ModNone {
@@ -652,9 +663,17 @@ func (a *App) HandleKey(event *tcell.EventKey) {
 		if a.pasteTooLarge {
 			return
 		}
+		afterEnter := a.pasteEnter
+		a.pasteEnter = key == tcell.KeyEnter
 		switch key {
 		case tcell.KeyRune:
+			r = event.Rune()
 		case tcell.KeyEnter:
+			r = '\n'
+		case tcell.KeyCtrlJ:
+			if afterEnter {
+				return
+			}
 			r = '\n'
 		case tcell.KeyTAB:
 			r = '\t'
@@ -1043,7 +1062,7 @@ func (a *App) formKey(event *tcell.EventKey) {
 }
 func (a *App) discoveryKey(event *tcell.EventKey) {
 	s := &a.Scan
-	key, r := event.Key(), event.Rune()
+	key, r := event.Key(), shortcutRune(event)
 	if s.Editing {
 		if key == tcell.KeyEscape {
 			s.Editing = false

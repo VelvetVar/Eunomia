@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
+	"unicode"
 
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/vt"
@@ -228,8 +230,21 @@ func (s *Session) Paste(text string) {
 	defer s.mu.Unlock()
 	if !s.Exited && !s.closed {
 		s.Offset = 0
-		s.Term.Paste(text)
+		s.Term.Paste(pasteInput(text))
 	}
+}
+
+// pasteInput prepares pasted text for the remote terminal. Other control
+// characters could end bracketed paste early and run the rest as typed input.
+// Line breaks become carriage returns, which is what terminals send.
+func pasteInput(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\t' && r != '\r' && r != '\n' {
+			return -1
+		}
+		return r
+	}, text)
+	return strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\r"), "\n", "\r")
 }
 func terminalModifiers(modifiers tcell.ModMask) uv.KeyMod {
 	var mod uv.KeyMod
@@ -251,9 +266,12 @@ func terminalKey(event *tcell.EventKey) uv.KeyPressEvent {
 	switch key {
 	case tcell.KeyRune:
 		mod &^= uv.ModShift
+		if mod&uv.ModCtrl != 0 {
+			code = unicode.ToLower(code)
+		}
 	case tcell.KeyEnter:
 		code = uv.KeyEnter
-		mod &^= uv.ModCtrl
+		mod &^= uv.ModCtrl | uv.ModShift
 	case tcell.KeyTAB:
 		code = uv.KeyTab
 		mod &^= uv.ModCtrl
@@ -262,10 +280,10 @@ func terminalKey(event *tcell.EventKey) uv.KeyPressEvent {
 		mod |= uv.ModShift
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
 		code = uv.KeyBackspace
-		mod &^= uv.ModCtrl
+		mod &^= uv.ModCtrl | uv.ModShift
 	case tcell.KeyEscape:
 		code = uv.KeyEscape
-		mod &^= uv.ModCtrl
+		mod &^= uv.ModCtrl | uv.ModShift
 	case tcell.KeyUp:
 		code = uv.KeyUp
 	case tcell.KeyDown:
@@ -289,16 +307,25 @@ func terminalKey(event *tcell.EventKey) uv.KeyPressEvent {
 	default:
 		if key >= tcell.KeyF1 && key <= tcell.KeyF24 {
 			code = uv.KeyF1 + rune(key-tcell.KeyF1)
-		} else if key >= tcell.KeyCtrlA && key <= tcell.KeyCtrlZ {
-			code = 'a' + rune(key-tcell.KeyCtrlA)
-			mod |= uv.ModCtrl
-		} else if key >= tcell.KeyCtrlBackslash && key <= tcell.KeyCtrlUnderscore {
-			code = '\\' + rune(key-tcell.KeyCtrlBackslash)
-			mod |= uv.ModCtrl
-		} else if key == tcell.KeyCtrlSpace {
-			code = ' '
-			mod |= uv.ModCtrl
+			break
 		}
+		// Control characters have one byte each, with or without Shift. Some
+		// consoles report them as raw ASCII codes instead of the KeyCtrl values.
+		switch {
+		case key >= tcell.KeyCtrlA && key <= tcell.KeyCtrlZ:
+			code = 'a' + rune(key-tcell.KeyCtrlA)
+		case key >= tcell.KeySOH && key <= tcell.KeySUB:
+			code = 'a' + rune(key-tcell.KeySOH)
+		case key >= tcell.KeyCtrlBackslash && key <= tcell.KeyCtrlUnderscore:
+			code = '\\' + rune(key-tcell.KeyCtrlBackslash)
+		case key >= tcell.KeyFS && key <= tcell.KeyUS:
+			code = '\\' + rune(key-tcell.KeyFS)
+		case key == tcell.KeyCtrlSpace:
+			code = ' '
+		default:
+			return uv.KeyPressEvent{Code: code, Mod: mod}
+		}
+		mod = mod&^uv.ModShift | uv.ModCtrl
 	}
 	return uv.KeyPressEvent{Code: code, Mod: mod}
 }
@@ -346,7 +373,8 @@ func (s *Session) SendKey(event *tcell.EventKey) {
 }
 
 // vt handles plain keys and application cursor mode, but does not encode
-// modified navigation keys. Use their standard xterm sequences here.
+// modified navigation, editing or function keys. Use their standard xterm
+// sequences here.
 // The caller holds s.mu.
 func (s *Session) sendRemoteKey(event *tcell.EventKey) {
 	mod := event.Modifiers() & (tcell.ModShift | tcell.ModAlt | tcell.ModCtrl)
@@ -379,6 +407,14 @@ func (s *Session) sendRemoteKey(event *tcell.EventKey) {
 			code, suffix = 5, '~'
 		case tcell.KeyPgDn:
 			code, suffix = 6, '~'
+		case tcell.KeyInsert:
+			code, suffix = 2, '~'
+		case tcell.KeyDelete:
+			code, suffix = 3, '~'
+		case tcell.KeyF1, tcell.KeyF2, tcell.KeyF3, tcell.KeyF4:
+			suffix = "PQRS"[event.Key()-tcell.KeyF1]
+		case tcell.KeyF5, tcell.KeyF6, tcell.KeyF7, tcell.KeyF8, tcell.KeyF9, tcell.KeyF10, tcell.KeyF11, tcell.KeyF12:
+			code, suffix = []int{15, 17, 18, 19, 20, 21, 23, 24}[event.Key()-tcell.KeyF5], '~'
 		}
 		if suffix != 0 {
 			fmt.Fprintf(s.Term.InputPipe(), "\x1b[%d;%d%c", code, parameter, suffix)

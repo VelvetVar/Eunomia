@@ -67,11 +67,8 @@ func readWindowsClipboard() (string, error) {
 		return "", fmt.Errorf("cannot read clipboard: %w", err)
 	}
 	size, _, _ := clipboardGlobalSize.Call(handle)
-	if size < 2 || size%2 != 0 {
-		return "", errors.New("clipboard text has an invalid size")
-	}
-	if size > 1<<20 {
-		return "", errors.New("clipboard text is too large (maximum 1 MiB)")
+	if err := checkClipboardReadSize(size); err != nil {
+		return "", err
 	}
 	address, _, err := clipboardGlobalLock.Call(handle)
 	if address == 0 {
@@ -86,6 +83,18 @@ func readWindowsClipboard() (string, error) {
 		return "", fmt.Errorf("cannot copy clipboard text: %w", err)
 	}
 	return decodeClipboardText(data)
+}
+
+// checkClipboardReadSize bounds the UTF-16 allocation before it is copied.
+// 1 MiB of UTF-8, the paste limit, needs at most 2 MiB plus a terminator.
+func checkClipboardReadSize(size uintptr) error {
+	if size < 2 || size%2 != 0 {
+		return errors.New("clipboard text has an invalid size")
+	}
+	if size > 2<<20+2 {
+		return errors.New("clipboard text is too large (maximum 1 MiB)")
+	}
+	return nil
 }
 
 func encodeClipboardText(text string) ([]byte, error) {
